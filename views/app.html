@@ -1,1 +1,231 @@
-<!DOCTYPE html><html><body>App</body></html>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Outliner AI</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.2/Sortable.min.js"></script>
+</head>
+<body class="min-h-screen bg-gray-100 pb-20">
+
+  <!-- Top bar -->
+  <div class="bg-white border-b border-gray-200 px-6 py-4 flex flex-wrap items-center gap-3">
+    <h1 class="text-xl font-bold text-indigo-600">Outliner AI</h1>
+    <input id="topic" type="text" placeholder="Enter a topic..."
+      class="flex-1 min-w-48 border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+    <select id="format"
+      class="border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+      <option value="blog">Blog</option>
+      <option value="video">Video</option>
+      <option value="both">Both</option>
+    </select>
+    <button onclick="generate()"
+      class="bg-indigo-600 text-white px-5 py-2 rounded-lg font-semibold hover:bg-indigo-700 transition">
+      Generate
+    </button>
+    <form method="POST" action="/logout" class="ml-auto">
+      <button type="submit" class="text-sm text-gray-500 hover:text-gray-700">Log out</button>
+    </form>
+  </div>
+
+  <!-- Main area -->
+  <div class="p-6">
+    <p id="status" class="text-gray-500 text-sm mb-4"></p>
+    <div id="cards"></div>
+  </div>
+
+  <!-- Bottom bar -->
+  <div class="fixed bottom-0 left-0 right-0 bg-white border-t border-gray-200 px-6 py-3 flex items-center gap-3 flex-wrap">
+    <button id="save-btn" onclick="save()" disabled
+      class="bg-green-600 text-white px-5 py-2 rounded-lg font-semibold hover:bg-green-700 transition disabled:opacity-40 disabled:cursor-not-allowed">
+      Save
+    </button>
+    <div id="export-area" class="flex gap-2 flex-wrap"></div>
+  </div>
+
+  <script>
+    let currentOutline = null;
+    let savedId = null;
+    let sortableInstances = [];
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function setStatus(msg) {
+      document.getElementById('status').textContent = msg;
+    }
+
+    function updateBottomBar() {
+      const saveBtn = document.getElementById('save-btn');
+      const exportArea = document.getElementById('export-area');
+      saveBtn.disabled = !currentOutline;
+
+      if (!savedId) {
+        exportArea.innerHTML = currentOutline
+          ? '<span class="text-sm text-gray-500">Save to enable export</span>'
+          : '';
+        return;
+      }
+
+      const format = document.getElementById('format').value;
+      const btnClass = 'bg-gray-700 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-gray-800 transition';
+
+      if (format === 'both') {
+        exportArea.innerHTML = `
+          <button onclick="exportFile('blog','md')" class="${btnClass}">Blog .md</button>
+          <button onclick="exportFile('blog','docx')" class="${btnClass}">Blog .docx</button>
+          <button onclick="exportFile('video','md')" class="${btnClass}">Video .md</button>
+          <button onclick="exportFile('video','docx')" class="${btnClass}">Video .docx</button>
+        `;
+      } else {
+        exportArea.innerHTML = `
+          <button onclick="exportFile('${escapeHtml(format)}','md')" class="${btnClass}">Export .md</button>
+          <button onclick="exportFile('${escapeHtml(format)}','docx')" class="${btnClass}">Export .docx</button>
+        `;
+      }
+    }
+
+    function makeBlogCard(section) {
+      const card = document.createElement('div');
+      card.className = 'bg-white rounded-lg shadow p-4 cursor-grab active:cursor-grabbing';
+      card.dataset.sectionJson = JSON.stringify(section);
+      card.innerHTML = `
+        <h3 class="font-semibold text-gray-800">${escapeHtml(section.title)}</h3>
+        <ul class="mt-2 list-disc list-inside text-sm text-gray-600 space-y-1">
+          ${section.talking_points.map(p => `<li>${escapeHtml(p)}</li>`).join('')}
+        </ul>
+        <div class="mt-2 text-xs text-indigo-500 space-y-0.5">
+          ${section.source_links.map(s => `<a href="${escapeHtml(s)}" target="_blank" class="block truncate hover:underline">${escapeHtml(s)}</a>`).join('')}
+        </div>
+      `;
+      return card;
+    }
+
+    function makeVideoCard(section) {
+      const card = document.createElement('div');
+      card.className = 'bg-white rounded-lg shadow p-4 cursor-grab active:cursor-grabbing';
+      card.dataset.sectionJson = JSON.stringify(section);
+      card.innerHTML = `
+        <h3 class="font-semibold text-gray-800">${escapeHtml(section.segment)}</h3>
+        <p class="mt-1 text-sm italic text-gray-500">${escapeHtml(section.script_notes)}</p>
+        <ul class="mt-2 list-disc list-inside text-sm text-gray-600 space-y-1">
+          ${section.talking_points.map(p => `<li>${escapeHtml(p)}</li>`).join('')}
+        </ul>
+        <div class="mt-2 text-xs text-indigo-500 space-y-0.5">
+          ${section.source_links.map(s => `<a href="${escapeHtml(s)}" target="_blank" class="block truncate hover:underline">${escapeHtml(s)}</a>`).join('')}
+        </div>
+      `;
+      return card;
+    }
+
+    function getSectionsFromContainer(el) {
+      return Array.from(el.children).map(card => JSON.parse(card.dataset.sectionJson));
+    }
+
+    function renderOutline() {
+      sortableInstances.forEach(s => s.destroy());
+      sortableInstances = [];
+
+      const container = document.getElementById('cards');
+      container.innerHTML = '';
+      const format = document.getElementById('format').value;
+
+      if (format === 'both') {
+        container.className = 'flex gap-4';
+
+        ['blog', 'video'].forEach(key => {
+          const makeCard = key === 'blog' ? makeBlogCard : makeVideoCard;
+          const col = document.createElement('div');
+          col.className = 'flex-1';
+          const heading = document.createElement('h2');
+          heading.className = 'text-lg font-bold text-gray-700 mb-2 capitalize';
+          heading.textContent = key;
+          const list = document.createElement('div');
+          list.className = 'space-y-2';
+          currentOutline[key].sections.forEach(s => list.appendChild(makeCard(s)));
+          col.appendChild(heading);
+          col.appendChild(list);
+          container.appendChild(col);
+          sortableInstances.push(new Sortable(list, {
+            animation: 150,
+            onEnd: () => { currentOutline[key].sections = getSectionsFromContainer(list); },
+          }));
+        });
+      } else {
+        container.className = 'space-y-2';
+        const makeCard = format === 'blog' ? makeBlogCard : makeVideoCard;
+        currentOutline.sections.forEach(s => container.appendChild(makeCard(s)));
+        sortableInstances.push(new Sortable(container, {
+          animation: 150,
+          onEnd: () => { currentOutline.sections = getSectionsFromContainer(container); },
+        }));
+      }
+    }
+
+    async function generate() {
+      const topic = document.getElementById('topic').value.trim();
+      const format = document.getElementById('format').value;
+      if (!topic) { setStatus('Please enter a topic.'); return; }
+
+      currentOutline = null;
+      savedId = null;
+      updateBottomBar();
+      document.getElementById('cards').innerHTML = '';
+      setStatus('Generating…');
+
+      const res = await fetch('/api/generate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ topic, format }),
+      });
+
+      if (res.status === 401) { window.location.href = '/'; return; }
+      if (!res.ok) {
+        const err = await res.json();
+        setStatus(`Error: ${err.error}`);
+        return;
+      }
+
+      currentOutline = await res.json();
+      setStatus('');
+      renderOutline();
+      updateBottomBar();
+    }
+
+    async function save() {
+      const topic = document.getElementById('topic').value.trim();
+      const format = document.getElementById('format').value;
+      setStatus('Saving…');
+
+      const res = await fetch('/api/save', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ topic, format, structure: currentOutline }),
+      });
+
+      if (res.status === 401) { window.location.href = '/'; return; }
+      if (!res.ok) {
+        const err = await res.json();
+        setStatus(`Save failed: ${err.error}`);
+        return;
+      }
+
+      const data = await res.json();
+      savedId = data.id;
+      setStatus('Saved.');
+      updateBottomBar();
+    }
+
+    function exportFile(format, ext) {
+      window.location.href =
+        `/api/export?id=${savedId}&format=${encodeURIComponent(format)}&ext=${encodeURIComponent(ext)}`;
+    }
+  </script>
+</body>
+</html>
