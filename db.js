@@ -10,6 +10,10 @@ const pool = mariadb.createPool({
   connectionLimit: 5,
 });
 
+pool.on('error', (err) => {
+  console.error('DB pool error:', err);
+});
+
 async function query(sql, params) {
   let conn;
   try {
