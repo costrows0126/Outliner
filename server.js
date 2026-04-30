@@ -69,6 +69,12 @@ app.post('/api/generate', requireAuth, async (req, res) => {
 app.post('/api/save', requireAuth, async (req, res) => {
   const { topic, format, structure } = req.body;
   if (!topic || !format || !structure) return res.status(400).json({ error: 'topic, format, and structure are required' });
+  if (!['blog', 'video', 'both'].includes(format)) {
+    return res.status(400).json({ error: 'format must be blog, video, or both' });
+  }
+  if (topic.length > 255) {
+    return res.status(400).json({ error: 'topic must be 255 characters or fewer' });
+  }
   try {
     const result = await query(
       'INSERT INTO outlines (topic, format, structure) VALUES (?, ?, ?)',
@@ -83,8 +89,8 @@ app.post('/api/save', requireAuth, async (req, res) => {
 app.get('/api/export', requireAuth, async (req, res) => {
   const { id, format, ext } = req.query;
   if (!id || !format || !ext) return res.status(400).json({ error: 'id, format, and ext are required' });
-  if (!['blog', 'video', 'both'].includes(format)) {
-    return res.status(400).json({ error: 'format must be blog, video, or both' });
+  if (!['blog', 'video'].includes(format)) {
+    return res.status(400).json({ error: 'format must be blog or video for export' });
   }
   if (!['md', 'docx'].includes(ext)) {
     return res.status(400).json({ error: 'ext must be md or docx' });

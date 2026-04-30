@@ -49,6 +49,7 @@
     let savedId = null;
     let sortableInstances = [];
     let generating = false;
+    let saving = false;
 
     function escapeHtml(str) {
       return String(str)
@@ -174,65 +175,81 @@
     }
 
     async function generate() {
-      if (generating) return;
-      generating = true;
-
       const topic = document.getElementById('topic').value.trim();
       const format = document.getElementById('format').value;
-      if (!topic) { setStatus('Please enter a topic.'); generating = false; return; }
+      if (!topic) { setStatus('Please enter a topic.'); return; }
+
+      if (generating) return;
+      generating = true;
+      const genBtn = document.querySelector('button[onclick="generate()"]');
+      genBtn.disabled = true;
 
       currentOutline = null;
       savedId = null;
       updateBottomBar();
       document.getElementById('cards').innerHTML = '';
       setStatus('Generating…');
-      document.querySelector('button[onclick="generate()"]').disabled = true;
 
-      const res = await fetch('/api/generate', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ topic, format }),
-      });
+      try {
+        const res = await fetch('/api/generate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ topic, format }),
+        });
 
-      if (res.status === 401) { window.location.href = '/'; return; }
-      if (!res.ok) {
-        const err = await res.json();
-        setStatus(`Error: ${err.error}`);
+        if (res.status === 401) { window.location.href = '/'; return; }
+        if (!res.ok) {
+          const err = await res.json();
+          setStatus(`Error: ${err.error}`);
+          return;
+        }
+
+        currentOutline = await res.json();
+        setStatus('');
+        renderOutline();
+        updateBottomBar();
+      } catch (err) {
+        setStatus(`Network error: ${err.message}`);
+      } finally {
         generating = false;
-        document.querySelector('button[onclick="generate()"]').disabled = false;
-        return;
+        genBtn.disabled = false;
       }
-
-      currentOutline = await res.json();
-      setStatus('');
-      renderOutline();
-      updateBottomBar();
-      generating = false;
-      document.querySelector('button[onclick="generate()"]').disabled = false;
     }
 
     async function save() {
+      if (saving) return;
+      saving = true;
+      document.getElementById('save-btn').disabled = true;
+
       const topic = document.getElementById('topic').value.trim();
       const format = document.getElementById('format').value;
       setStatus('Saving…');
 
-      const res = await fetch('/api/save', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ topic, format, structure: currentOutline }),
-      });
+      try {
+        const res = await fetch('/api/save', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ topic, format, structure: currentOutline }),
+        });
 
-      if (res.status === 401) { window.location.href = '/'; return; }
-      if (!res.ok) {
-        const err = await res.json();
-        setStatus(`Save failed: ${err.error}`);
-        return;
+        if (res.status === 401) { window.location.href = '/'; return; }
+        if (!res.ok) {
+          const err = await res.json();
+          setStatus(`Save failed: ${err.error}`);
+          return;
+        }
+
+        const data = await res.json();
+        savedId = data.id;
+        setStatus('Saved.');
+        updateBottomBar();
+      } catch (err) {
+        setStatus(`Network error: ${err.message}`);
+      } finally {
+        saving = false;
+        // Re-enable save btn only if we still have an outline (updateBottomBar handles it)
+        updateBottomBar();
       }
-
-      const data = await res.json();
-      savedId = data.id;
-      setStatus('Saved.');
-      updateBottomBar();
     }
 
     function exportFile(format, ext) {

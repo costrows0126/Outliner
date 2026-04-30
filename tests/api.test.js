@@ -102,6 +102,15 @@ describe('POST /api/save', () => {
     expect(res.status).toBe(500);
     expect(res.body.error).toContain('connection lost');
   });
+
+  it('returns 400 for invalid format', async () => {
+    const res = await agent.post('/api/save').send({
+      topic: 'Node.js',
+      format: 'pdf',
+      structure: mockBlogOutline,
+    });
+    expect(res.status).toBe(400);
+  });
 });
 
 describe('GET /api/export', () => {
@@ -152,5 +161,10 @@ describe('GET /api/export', () => {
   it('returns 401 without session', async () => {
     const res = await request(app).get('/api/export?id=1&format=blog&ext=md');
     expect(res.status).toBe(401);
+  });
+
+  it('returns 400 for format=both on export', async () => {
+    const res = await agent.get('/api/export?id=1&format=both&ext=md');
+    expect(res.status).toBe(400);
   });
 });
