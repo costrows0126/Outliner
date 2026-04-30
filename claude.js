@@ -18,6 +18,8 @@ const BOTH_SCHEMA = JSON.stringify({
   video: { format: 'video', topic: 'string', sections: [{ segment: 'string', script_notes: 'string', talking_points: ['string'], source_links: ['string'] }] },
 }, null, 2);
 
+const client = new Anthropic({ apiKey: process.env.CLAUDE_API_KEY });
+
 function getSchema(format) {
   if (format === 'blog') return BLOG_SCHEMA;
   if (format === 'video') return VIDEO_SCHEMA;
@@ -25,7 +27,9 @@ function getSchema(format) {
 }
 
 async function generateOutline(topic, format) {
-  const client = new Anthropic({ apiKey: process.env.CLAUDE_API_KEY });
+  if (!topic || !topic.trim()) throw new Error('topic is required');
+  if (!['blog', 'video', 'both'].includes(format)) throw new Error(`Invalid format: "${format}"`);
+
   const schema = getSchema(format);
 
   const message = await client.messages.create({
@@ -39,7 +43,11 @@ async function generateOutline(topic, format) {
     ],
   });
 
-  const text = message.content[0].text;
+  const block = message.content[0];
+  if (!block || block.type !== 'text') {
+    throw new Error('Unexpected Claude response: no text content block');
+  }
+  const text = block.text;
   return JSON.parse(text);
 }
 

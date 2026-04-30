@@ -1,6 +1,13 @@
 jest.mock('@anthropic-ai/sdk');
 
 const Anthropic = require('@anthropic-ai/sdk');
+
+const mockCreate = jest.fn();
+
+Anthropic.mockImplementation(() => ({
+  messages: { create: mockCreate },
+}));
+
 const { generateOutline } = require('../claude');
 
 const mockBlogResponse = {
@@ -11,13 +18,9 @@ const mockBlogResponse = {
 
 beforeEach(() => {
   process.env.CLAUDE_API_KEY = 'test-key';
-  Anthropic.mockImplementation(() => ({
-    messages: {
-      create: jest.fn().mockResolvedValue({
-        content: [{ text: JSON.stringify(mockBlogResponse) }],
-      }),
-    },
-  }));
+  mockCreate.mockResolvedValue({
+    content: [{ type: 'text', text: JSON.stringify(mockBlogResponse) }],
+  });
 });
 
 describe('generateOutline', () => {
@@ -27,13 +30,21 @@ describe('generateOutline', () => {
   });
 
   it('throws on invalid JSON response from Claude', async () => {
-    Anthropic.mockImplementation(() => ({
-      messages: {
-        create: jest.fn().mockResolvedValue({
-          content: [{ text: 'not valid json' }],
-        }),
-      },
-    }));
+    mockCreate.mockResolvedValue({
+      content: [{ type: 'text', text: 'not valid json' }],
+    });
     await expect(generateOutline('Node.js', 'blog')).rejects.toThrow();
+  });
+
+  it('throws when topic is empty', async () => {
+    await expect(generateOutline('', 'blog')).rejects.toThrow('topic is required');
+  });
+
+  it('throws when topic is whitespace only', async () => {
+    await expect(generateOutline('   ', 'blog')).rejects.toThrow('topic is required');
+  });
+
+  it('throws when format is invalid', async () => {
+    await expect(generateOutline('Node.js', 'pdf')).rejects.toThrow('Invalid format');
   });
 });
