@@ -16,7 +16,10 @@ app.use(session({
   secret: process.env.SESSION_SECRET,
   resave: false,
   saveUninitialized: false,
-  cookie: { secure: false },
+  cookie: {
+    secure: process.env.NODE_ENV === 'production',
+    sameSite: 'lax',
+  },
 }));
 
 function requireAuth(req, res, next) {
@@ -38,6 +41,7 @@ app.get('/app', requireAuth, (req, res) => {
 app.post('/login', async (req, res) => {
   const { username, password } = req.body;
   if (username !== process.env.ADMIN_USER) return res.redirect('/?error=1');
+  if (!process.env.ADMIN_PASS_HASH) return res.redirect('/?error=1');
   const valid = await bcrypt.compare(password, process.env.ADMIN_PASS_HASH);
   if (!valid) return res.redirect('/?error=1');
   req.session.user = username;
@@ -45,7 +49,10 @@ app.post('/login', async (req, res) => {
 });
 
 app.post('/logout', (req, res) => {
-  req.session.destroy(() => res.redirect('/'));
+  req.session.destroy((err) => {
+    if (err) console.error('Session destroy error:', err);
+    res.redirect('/');
+  });
 });
 
 app.post('/api/generate', requireAuth, async (req, res) => {
@@ -76,6 +83,12 @@ app.post('/api/save', requireAuth, async (req, res) => {
 app.get('/api/export', requireAuth, async (req, res) => {
   const { id, format, ext } = req.query;
   if (!id || !format || !ext) return res.status(400).json({ error: 'id, format, and ext are required' });
+  if (!['blog', 'video', 'both'].includes(format)) {
+    return res.status(400).json({ error: 'format must be blog, video, or both' });
+  }
+  if (!['md', 'docx'].includes(ext)) {
+    return res.status(400).json({ error: 'ext must be md or docx' });
+  }
   try {
     const rows = await query('SELECT * FROM outlines WHERE id = ?', [id]);
     if (!rows.length) return res.status(404).json({ error: 'Outline not found' });
@@ -95,7 +108,6 @@ app.get('/api/export', requireAuth, async (req, res) => {
       res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
       return res.send(buf);
     }
-    res.status(400).json({ error: 'ext must be md or docx' });
   } catch (err) {
     res.status(500).json({ error: `Export failed: ${err.message}` });
   }
