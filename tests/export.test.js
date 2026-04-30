@@ -57,3 +57,23 @@ describe('toDocx', () => {
     expect(buf.length).toBeGreaterThan(0);
   });
 });
+
+describe('toMarkdown format guard', () => {
+  it('throws for unsupported format', () => {
+    expect(() => toMarkdown(blogOutline, 'both')).toThrow('unsupported format');
+  });
+});
+
+describe('toDocx format guard', () => {
+  it('throws for unsupported format', async () => {
+    await expect(toDocx(blogOutline, 'both')).rejects.toThrow('unsupported format');
+  });
+});
+
+describe('toDocx content', () => {
+  it('returns a valid zip/docx container for blog', async () => {
+    const buf = await toDocx(blogOutline, 'blog');
+    // .docx files are zip archives — first 4 bytes are PK\x03\x04
+    expect(buf.slice(0, 4)).toEqual(Buffer.from([0x50, 0x4b, 0x03, 0x04]));
+  });
+});
