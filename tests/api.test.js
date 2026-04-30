@@ -91,6 +91,17 @@ describe('POST /api/save', () => {
     });
     expect(res.status).toBe(401);
   });
+
+  it('returns 500 on database error', async () => {
+    query.mockRejectedValue(new Error('connection lost'));
+    const res = await agent.post('/api/save').send({
+      topic: 'Node.js',
+      format: 'blog',
+      structure: mockBlogOutline,
+    });
+    expect(res.status).toBe(500);
+    expect(res.body.error).toContain('connection lost');
+  });
 });
 
 describe('GET /api/export', () => {
