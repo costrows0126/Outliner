@@ -1,4 +1,4 @@
-jest.mock('../db', () => ({ query: jest.fn() }));
+jest.mock('../store', () => ({ saveOutline: jest.fn(), getOutline: jest.fn() }));
 jest.mock('../claude', () => ({ generateOutline: jest.fn() }));
 
 const request = require('supertest');

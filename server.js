@@ -4,7 +4,7 @@ const session = require('express-session');
 const bcrypt = require('bcryptjs');
 const path = require('path');
 
-const { query } = require('./db');
+const { saveOutline, getOutline } = require('./store');
 const { generateOutline } = require('./claude');
 const { toMarkdown, toDocx } = require('./export');
 
@@ -76,11 +76,8 @@ app.post('/api/save', requireAuth, async (req, res) => {
     return res.status(400).json({ error: 'topic must be 255 characters or fewer' });
   }
   try {
-    const result = await query(
-      'INSERT INTO outlines (topic, format, structure) VALUES (?, ?, ?)',
-      [topic, format, JSON.stringify(structure)]
-    );
-    res.json({ id: Number(result.insertId) });
+    const result = saveOutline({ topic, format, structure });
+    res.json(result);
   } catch (err) {
     res.status(500).json({ error: `Failed to save: ${err.message}` });
   }
@@ -96,9 +93,8 @@ app.get('/api/export', requireAuth, async (req, res) => {
     return res.status(400).json({ error: 'ext must be md or docx' });
   }
   try {
-    const rows = await query('SELECT * FROM outlines WHERE id = ?', [id]);
-    if (!rows.length) return res.status(404).json({ error: 'Outline not found' });
-    const row = rows[0];
+    const row = getOutline(id);
+    if (!row) return res.status(404).json({ error: 'Outline not found' });
     let structure = typeof row.structure === 'string' ? JSON.parse(row.structure) : row.structure;
     if (row.format === 'both') structure = structure[format];
     const slug = row.topic.replace(/[^a-z0-9]/gi, '-').toLowerCase();

@@ -34,7 +34,7 @@ async function generateOutline(topic, format) {
 
   const message = await client.messages.create({
     model: 'claude-sonnet-4-6',
-    max_tokens: 4096,
+    max_tokens: 8192,
     messages: [
       {
         role: 'user',
@@ -43,11 +43,20 @@ async function generateOutline(topic, format) {
     ],
   });
 
+  if (message.stop_reason === 'max_tokens') {
+    throw new Error('Response was truncated — try a more specific topic');
+  }
+
   const block = message.content[0];
   if (!block || block.type !== 'text') {
     throw new Error('Unexpected Claude response: no text content block');
   }
-  const text = block.text;
+
+  let text = block.text.trim();
+  // strip markdown fences if Claude wrapped the JSON anyway
+  const fenced = text.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/);
+  if (fenced) text = fenced[1];
+
   return JSON.parse(text);
 }
 

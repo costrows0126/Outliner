@@ -1,9 +1,9 @@
-jest.mock('../db', () => ({ query: jest.fn() }));
+jest.mock('../store', () => ({ saveOutline: jest.fn(), getOutline: jest.fn() }));
 jest.mock('../claude', () => ({ generateOutline: jest.fn() }));
 
 const request = require('supertest');
 const bcrypt = require('bcryptjs');
-const { query } = require('../db');
+const { saveOutline, getOutline } = require('../store');
 const { generateOutline } = require('../claude');
 
 let app;
@@ -64,7 +64,7 @@ describe('POST /api/generate', () => {
 
 describe('POST /api/save', () => {
   it('saves outline and returns numeric id', async () => {
-    query.mockResolvedValue({ insertId: 42n });
+    saveOutline.mockReturnValue({ id: 42 });
     const res = await agent.post('/api/save').send({
       topic: 'Node.js',
       format: 'blog',
@@ -72,10 +72,11 @@ describe('POST /api/save', () => {
     });
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ id: 42 });
-    expect(query).toHaveBeenCalledWith(
-      'INSERT INTO outlines (topic, format, structure) VALUES (?, ?, ?)',
-      ['Node.js', 'blog', JSON.stringify(mockBlogOutline)]
-    );
+    expect(saveOutline).toHaveBeenCalledWith({
+      topic: 'Node.js',
+      format: 'blog',
+      structure: mockBlogOutline,
+    });
   });
 
   it('returns 400 if structure is missing', async () => {
@@ -92,15 +93,15 @@ describe('POST /api/save', () => {
     expect(res.status).toBe(401);
   });
 
-  it('returns 500 on database error', async () => {
-    query.mockRejectedValue(new Error('connection lost'));
+  it('returns 500 on store error', async () => {
+    saveOutline.mockImplementation(() => { throw new Error('disk full'); });
     const res = await agent.post('/api/save').send({
       topic: 'Node.js',
       format: 'blog',
       structure: mockBlogOutline,
     });
     expect(res.status).toBe(500);
-    expect(res.body.error).toContain('connection lost');
+    expect(res.body.error).toContain('disk full');
   });
 
   it('returns 400 for invalid format', async () => {
@@ -115,18 +116,18 @@ describe('POST /api/save', () => {
 
 describe('GET /api/export', () => {
   it('returns 404 if outline not found', async () => {
-    query.mockResolvedValue([]);
+    getOutline.mockReturnValue(null);
     const res = await agent.get('/api/export?id=999&format=blog&ext=md');
     expect(res.status).toBe(404);
   });
 
   it('streams a markdown file for blog format', async () => {
-    query.mockResolvedValue([{
+    getOutline.mockReturnValue({
       id: 1,
       topic: 'Node.js',
       format: 'blog',
       structure: JSON.stringify(mockBlogOutline),
-    }]);
+    });
     const res = await agent.get('/api/export?id=1&format=blog&ext=md');
     expect(res.status).toBe(200);
     expect(res.headers['content-disposition']).toContain('.md');
@@ -134,12 +135,12 @@ describe('GET /api/export', () => {
   });
 
   it('streams a docx file for blog format', async () => {
-    query.mockResolvedValue([{
+    getOutline.mockReturnValue({
       id: 1,
       topic: 'Node.js',
       format: 'blog',
       structure: JSON.stringify(mockBlogOutline),
-    }]);
+    });
     const res = await agent.get('/api/export?id=1&format=blog&ext=docx');
     expect(res.status).toBe(200);
     expect(res.headers['content-type']).toContain('wordprocessingml');
@@ -147,12 +148,12 @@ describe('GET /api/export', () => {
 
   it('extracts the blog sub-outline when saved format is both', async () => {
     const bothStructure = { blog: mockBlogOutline, video: { format: 'video', topic: 'Node.js', sections: [] } };
-    query.mockResolvedValue([{
+    getOutline.mockReturnValue({
       id: 2,
       topic: 'Node.js',
       format: 'both',
       structure: JSON.stringify(bothStructure),
-    }]);
+    });
     const res = await agent.get('/api/export?id=2&format=blog&ext=md');
     expect(res.status).toBe(200);
     expect(res.text).toContain('# Node.js');

@@ -1,0 +1,152 @@
+Project Specification: "Outliner AI"
+This document serves as the blueprint for building the Node.js/Express outliner application.
+
+
+1. Technical Stack
+	• Backend: Node.js with Express.js
+	• Research Engine: Claude API (Anthropic) with Beta Tool Use or Web Search capabilities.
+	• Frontend: Vanilla JS / HTML5 with Tailwind CSS (via CDN or PostCSS).
+	• Database: MariaDB (Local: 192.168.1.111:3308 | Cloud: AWS RDS).
+	• Authentication: bcryptjs for hashing and express-session for stateful local auth.
+	• File Export: docx (via docx library) and markdown-it (or raw string manipulation for .md).
+
+
+2. Architecture & Data Flow
+	1. Auth: User logs in via a simple form. Session is established.
+	2. Input: User enters a topic and selects output type (Blog, Video, or Both).
+	3. Research:
+		○ App calls Claude API.
+		○ Prompt instructs Claude to act as a researcher, providing a structured JSON response containing sections, talking points, and source URLs.
+	4. Display: UI renders the outline as draggable/sortable cards (using SortableJS).
+	5. Persistence:
+		○ DB: Saves structured JSON and metadata to MariaDB.
+		○ Local: Generates a blob for download in .md or .docx format.
+
+
+3. Implementation Steps
+Phase 1: Local Backend Setup
+	• Initialize npm init.
+	• Install dependencies: express, mariadb, anthropic, bcryptjs, express-session, docx, dotenv.
+	• Create a .env file to toggle between local MariaDB and AWS RDS endpoints.
+Phase 2: Database Schema (Cloud-Ready)
+SQL
+
+CREATE TABLE users (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    username VARCHAR(50) UNIQUE NOT NULL,
+    password_hash VARCHAR(255) NOT NULL
+);
+
+CREATE TABLE outlines (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    user_id INT,
+    topic VARCHAR(255),
+    structure JSON, -- Stores talking points and links
+    format ENUM('md', 'docx'),
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (user_id) REFERENCES users(id)
+);
+
+Phase 3: Claude Integration
+The system will use a system prompt like:
+	"Research the topic [TOPIC]. Provide a structured outline with 'Section Title', 'Talking Points', and 'Source Links'. Return only valid JSON."
+Phase 4: Frontend Development
+	• Tailwind UI: A sidebar for history, a central focus area for the current outline.
+	• Sorting: Implement SortableJS so the user can reorder sections before saving.
+
+
+4. AWS CloudFormation (Serverless)
+This template defines a Serverless infrastructure in us-east-1 including an API Gateway, Lambda for the Express logic, and an RDS MariaDB instance.
+YAML
+
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Serverless Outliner App - us-east-1
+Parameters:
+  DBPassword:
+    Type: String
+    NoEcho: true
+    Description: Password for RDS MariaDB
+
+Resources:
+  # --- VPC & Networking (Required for RDS) ---
+  MainVPC:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: 10.0.0.0/16
+      EnableDnsSupport: true
+      EnableDnsHostnames: true
+
+# --- Database ---
+  OutlinerDB:
+    Type: AWS::RDS::DBInstance
+    Properties:
+      AllocatedStorage: '20'
+      DBInstanceClass: db.t3.micro
+      Engine: mariadb
+      MasterUsername: admin
+      MasterUserPassword: !Ref DBPassword
+      VPCSecurityGroups: [ !Ref DBSecurityGroup ]
+      DBName: outliner_db
+
+DBSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Allow Lambda access to MariaDB
+      VpcId: !Ref MainVPC
+
+# --- Compute (Lambda + API Gateway) ---
+  ExpressLambda:
+    Type: AWS::Lambda::Function
+    Properties:
+      Handler: index.handler
+      Runtime: nodejs18.x
+      Role: !GetAtt LambdaExecutionRole.Arn
+      Code:
+        S3Bucket: my-deployment-bucket # Replace with your bucket
+        S3Key: serverless-app.zip
+      Environment:
+        Variables:
+          DB_HOST: !GetAtt OutlinerDB.Endpoint.Address
+          CLAUDE_API_KEY: "{{resolve:secretsmanager:ClaudeKey}}"
+
+LambdaExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+
+ApiGateway:
+    Type: AWS::ApiGateway::RestApi
+    Properties:
+      Name: OutlinerAPI
+
+# --- Static Frontend Hosting ---
+  FrontendBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub ${AWS::StackName}-frontend
+      WebsiteConfiguration:
+        IndexDocument: index.html
+
+Outputs:
+  WebsiteURL:
+    Value: !GetAtt FrontendBucket.WebsiteURL
+  ApiEndpoint:
+    Value: !Sub "https://${ApiGateway}.execute-api.us-east-1.amazonaws.com/prod"
+
+
+
+5. Next Steps for Coding Assistant
+	1. Draft the server.js file with Express and Anthropic SDK integration.
+	2. Create db.js utilizing a connection pool to handle both local and RDS environments via environment variables.
+	3. Build the index.html with Tailwind and SortableJS to handle the "Talking Points" UI.
+	4. Implement the export logic using the docx library for Word files and a simple template literal for Markdown.
+
+
